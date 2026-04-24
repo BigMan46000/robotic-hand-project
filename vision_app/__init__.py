@@ -1,1 +1,1 @@
-# Vision app package marker (Phase 0 baseline)
+# vision_app package

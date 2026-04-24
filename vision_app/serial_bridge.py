@@ -11,7 +11,8 @@ Environment (optional via .env in vision-app/):
   BAUDRATE=115200
 
 Valid commands:
-  open, close, peace, rock, thumbs, point
+  open, close, peace, rock, point, bird, gun, ok
+  plus optional aliases paper, scissors, rock_rps
 """
 
 from __future__ import annotations
@@ -36,7 +37,19 @@ except Exception:
     load_dotenv = None  # optional
 
 
-VALID_GESTURES = {"open", "close", "peace", "rock", "thumbs", "point"}
+VALID_GESTURES = {
+    "open",
+    "close",
+    "peace",
+    "rock",
+    "point",
+    "bird",
+    "gun",
+    "ok",
+    "paper",
+    "scissors",
+    "rock_rps",
+}
 
 
 def _setup_logging() -> None:

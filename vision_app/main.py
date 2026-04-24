@@ -14,8 +14,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from gestures import GestureSmoother, infer_gesture  # noqa: E402
-from serial_bridge import SerialBridge  # noqa: E402
+from .gestures import classify  # noqa: E402
+from .serial_bridge import SerialBridge  # noqa: E402
+from .smoother import GestureSmoother, SmootherConfig  # noqa: E402
 
 try:
     import mediapipe as mp
@@ -47,8 +48,10 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--hand", choices=["left", "right", "auto"], default="auto")
-    parser.add_argument("--window", type=int, default=5, help="Smoothing window")
-    parser.add_argument("--debounce", type=int, default=300, help="ms between identical emits")
+    parser.add_argument("--window", type=int, default=7, help="Smoothing window")
+    parser.add_argument("--hold-ms", type=int, default=250, help="ms label must hold before commit")
+    parser.add_argument("--cooldown-ms", type=int, default=250, help="ms between committed emits")
+    parser.add_argument("--ratio", type=float, default=0.6, help="Majority ratio required (0..1)")
     args = parser.parse_args(argv)
 
     if not args.port:
@@ -148,7 +151,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         min_tracking_confidence=0.5,
     )
 
-    smoother = GestureSmoother(window=args.window, emit_threshold=0.6, debounce_ms=args.debounce)
+    smoother = GestureSmoother(
+        SmootherConfig(
+            window=args.window,
+            min_streak=args.hold_ms,
+            cooldown=args.cooldown_ms,
+            ratio=args.ratio,
+        )
+    )
 
     last = time.time()
 
@@ -170,10 +180,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             if picked is not None:
                 lm_obj, handed_label = picked
                 pix = lmks_to_pixels(lm_obj, w, h)
-                raw_label = infer_gesture(pix, handed_label)
+                raw_label = classify(pix, handed_label)
                 mp.solutions.drawing_utils.draw_landmarks(frame, lm_obj, mp_hands.HAND_CONNECTIONS)
 
-        emit = smoother.push(raw_label)
+        stable, confidence, changed = smoother.update(raw_label)
+        emit = stable if changed else None
         serial_status = "open" if bridge.is_open() else "closed"
 
         now = time.time()
@@ -183,7 +194,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         if args.show:
             label_text = emit if emit is not None else (raw_label if raw_label else "none")
-            draw_hud(frame, label_text, fps, serial_status, smoother.stability())
+            draw_hud(frame, label_text, fps, serial_status, confidence)
             cv2.imshow("Robotic Hand Controller", frame)
 
         if emit is not None:
